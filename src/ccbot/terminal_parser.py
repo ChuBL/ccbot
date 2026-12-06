@@ -343,6 +343,24 @@ STATUS_SPINNERS = frozenset(["·", "✻", "✽", "✶", "✳", "✢"])
 
 _HINT_LINE_STARTS = "⏵⏸?"
 
+# A named session's title sits in the input box's top border:
+# "──────── 7.1.0 release ─"
+_RE_LABELED_SEPARATOR = re.compile(r"─{10,} .+ ─+")
+
+
+def is_chrome_separator(line: str) -> bool:
+    """Whether a pane line is an edge of Claude Code's input box.
+
+    The edge is a full row of ``─``, or, for a named session (Claude Code
+    2.1.337+), a row of ``─`` with the session name set into its right end.
+    """
+    stripped = line.strip()
+    if len(stripped) < 20:
+        return False
+    return all(c == "─" for c in stripped) or bool(
+        _RE_LABELED_SEPARATOR.fullmatch(stripped)
+    )
+
 
 def parse_status_line(pane_text: str) -> str | None:
     """Extract the Claude Code status line from terminal output.
@@ -363,8 +381,7 @@ def parse_status_line(pane_text: str) -> str | None:
     chrome_idx: int | None = None
     search_start = max(0, len(lines) - 10)
     for i in range(search_start, len(lines)):
-        stripped = lines[i].strip()
-        if len(stripped) >= 20 and all(c == "─" for c in stripped):
+        if is_chrome_separator(lines[i]):
             chrome_idx = i
             break
 
@@ -393,11 +410,7 @@ def parse_custom_statusline(pane_text: str) -> str | None:
     Returns the statusLine (one line per row), or None if there is none.
     """
     lines = pane_text.rstrip().split("\n")[-10:]
-    separators = [
-        i
-        for i, line in enumerate(lines)
-        if len(line.strip()) >= 20 and all(c == "─" for c in line.strip())
-    ]
+    separators = [i for i, line in enumerate(lines) if is_chrome_separator(line)]
     if len(separators) < 2:  # Both edges of the input box must be on screen
         return None
     below = [line.strip() for line in lines[separators[-1] + 1 :] if line.strip()]
@@ -426,8 +439,7 @@ def strip_pane_chrome(lines: list[str]) -> list[str]:
     """
     search_start = max(0, len(lines) - 10)
     for i in range(search_start, len(lines)):
-        stripped = lines[i].strip()
-        if len(stripped) >= 20 and all(c == "─" for c in stripped):
+        if is_chrome_separator(lines[i]):
             return lines[:i]
     return lines
 

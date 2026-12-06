@@ -5,6 +5,7 @@ import pytest
 from ccbot.terminal_parser import (
     extract_bash_output,
     extract_interactive_content,
+    is_chrome_separator,
     is_interactive_ui,
     parse_custom_statusline,
     parse_status_line,
@@ -339,3 +340,46 @@ class TestParseCustomStatusline:
     def test_no_input_box_on_screen(self) -> None:
         assert parse_custom_statusline("plain output\n$ ") is None
         assert parse_custom_statusline(f"{self.RULE}\nx\ny") is None
+
+
+class TestNamedSessionBorder:
+    """Claude Code 2.1.337 sets a named session's title into the box's top border.
+
+    Layout captured from a real pane (163 columns, trimmed).
+    """
+
+    NAMED = "─" * 30 + " 7.1.0 留出考核上线 ─"
+    RULE = "─" * 50
+    BAR = "Opus 5.5 ctx:███████░░░ 72% -4.7h:░░░░░░░░░░ 3%"
+    HINT = "⏵⏵ auto mode on (shift+tab to cycle) · ⧉ 7.1.0 选卡建议"
+
+    def _pane(self, above: str) -> str:
+        return "\n".join(
+            [above, "", self.NAMED, "❯ 看看她上线后在群里说了什么", self.RULE]
+            + [f"  {self.BAR}", f"  {self.HINT}"]
+        )
+
+    @pytest.mark.parametrize(
+        "line",
+        ["─" * 30 + " 7.1.0 留出考核上线 ─", "─" * 20, "  " + "─" * 40 + " name ───  "],
+    )
+    def test_is_separator(self, line: str) -> None:
+        assert is_chrome_separator(line)
+
+    @pytest.mark.parametrize(
+        "line",
+        ["── note ──", "─" * 10, "─" * 30 + " trailing text", "text " + "─" * 30],
+    )
+    def test_is_not_separator(self, line: str) -> None:
+        assert not is_chrome_separator(line)
+
+    def test_custom_statusline(self) -> None:
+        assert parse_custom_statusline(self._pane("done")) == self.BAR
+
+    def test_status_line(self) -> None:
+        pane = self._pane("✻ Baking… (3s · ↓ 1.2k tokens)")
+        assert parse_status_line(pane) == "Baking… (3s · ↓ 1.2k tokens)"
+
+    def test_strip_pane_chrome(self) -> None:
+        lines = ["output", "more", *self._pane("last").split("\n")]
+        assert strip_pane_chrome(lines) == ["output", "more", "last", ""]
