@@ -8,6 +8,11 @@ Runs an async polling loop that:
 
 Optimizations: mtime cache skips unchanged files; byte offset avoids re-reading.
 
+Continuations: Claude Code (2.1.337+) can move a conversation to a new session
+id without firing SessionStart, ending the old file with a `continued-in`
+record. The monitor follows it: it repoints the window's session_map entry and
+reads the new file from its start, skipping entries copied from the old file.
+
 Key classes: SessionMonitor, NewMessage, SessionInfo.
 """
 
@@ -94,6 +99,8 @@ class SessionMonitor:
         self._seen_starts: dict[str, float] = {}  # window_key -> started_at handled
         # Sessions born while we watch: everything in their file is new, read it from 0
         self._fresh_sessions: set[str] = set()
+        # Continued sessions: uuids already delivered from the file they came from
+        self._continuation_skip: dict[str, set[str]] = {}
         self._session_start_callback: (
             Callable[[str, str, str], Awaitable[None]] | None
         ) = None
@@ -369,6 +376,10 @@ class SessionMonitor:
                         f"session {session_info.session_id}"
                     )
 
+                skip = self._continuation_skip.get(session_info.session_id)
+                if skip:
+                    new_entries = [e for e in new_entries if e.get("uuid") not in skip]
+
                 # Parse new entries using the shared logic, carrying over pending tools
                 carry = self._pending_tools.get(session_info.session_id, {})
                 parsed_entries, remaining = TranscriptParser.parse_entries(
@@ -379,6 +390,14 @@ class SessionMonitor:
                     self._pending_tools[session_info.session_id] = remaining
                 else:
                     self._pending_tools.pop(session_info.session_id, None)
+
+                for entry in new_entries:
+                    if entry.get("type") == "continued-in":
+                        await self._follow_continuation(
+                            session_info.session_id,
+                            session_info.file_path,
+                            str(entry.get("continuedInSessionId", "")),
+                        )
 
                 for entry in parsed_entries:
                     if not entry.text and not entry.image_data:
@@ -406,6 +425,55 @@ class SessionMonitor:
 
         self.state.save_if_dirty()
         return new_messages
+
+    @staticmethod
+    def _collect_uuids(file_path: Path) -> set[str]:
+        """Return the uuid of every entry in a JSONL transcript."""
+        uuids: set[str] = set()
+        try:
+            with open(file_path, encoding="utf-8") as f:
+                for line in f:
+                    data = TranscriptParser.parse_line(line)
+                    if data and isinstance(data.get("uuid"), str):
+                        uuids.add(data["uuid"])
+        except OSError as e:
+            logger.warning("Cannot read %s for continuation: %s", file_path, e)
+        return uuids
+
+    async def _follow_continuation(
+        self, old_session_id: str, old_file: Path, new_session_id: str
+    ) -> None:
+        """Move the windows watching old_session_id over to new_session_id.
+
+        The new file starts with a copy of the old conversation (same uuids),
+        so it is read from byte 0 with those uuids skipped: nothing written
+        after the switch is lost and nothing already sent is sent twice.
+        """
+        if not new_session_id or new_session_id == old_session_id:
+            return
+        windows = [
+            w for w, sid in self._last_session_map.items() if sid == old_session_id
+        ]
+        if not windows:
+            return
+        logger.info(
+            "Session %s continued in %s (windows %s)",
+            old_session_id,
+            new_session_id,
+            ", ".join(windows),
+        )
+        self._continuation_skip[new_session_id] = await asyncio.to_thread(
+            self._collect_uuids, old_file
+        )
+        self._fresh_sessions.add(new_session_id)
+        carry = self._pending_tools.get(old_session_id)
+        if carry:
+            self._pending_tools[new_session_id] = dict(carry)
+
+        from .session import session_manager
+
+        for window_id in windows:
+            await session_manager.override_session_map_entry(window_id, new_session_id)
 
     async def _load_current_session_map(self) -> dict[str, str]:
         """Load current session_map and return window_key -> session_id mapping.
@@ -504,6 +572,7 @@ class SessionMonitor:
                 self.state.remove_session(session_id)
                 self._file_mtimes.pop(session_id, None)
                 self._fresh_sessions.discard(session_id)
+                self._continuation_skip.pop(session_id, None)
             self.state.save_if_dirty()
 
         # Update last known map

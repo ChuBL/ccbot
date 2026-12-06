@@ -253,3 +253,87 @@ class TestSessionStarts:
         await self._tick(monitor)
         assert monitor.started == []
         assert monitor._fresh_sessions == set()
+
+
+class TestContinuation:
+    """Claude Code moves a conversation to a new session id without SessionStart."""
+
+    WINDOW = "@8"
+    OLD = "aaaaaaaa-0000-0000-0000-000000000001"
+    NEW = "bbbbbbbb-0000-0000-0000-000000000002"
+
+    @pytest.fixture
+    def monitor(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(config, "session_map_file", tmp_path / "session_map.json")
+        monkeypatch.setattr(config, "tmux_session_name", "T")
+        config.session_map_file.write_text(
+            json.dumps(
+                {
+                    f"T:{self.WINDOW}": {
+                        "session_id": self.OLD,
+                        "cwd": "/tmp",
+                        "window_name": "w",
+                    }
+                }
+            )
+        )
+        return SessionMonitor(
+            projects_path=tmp_path / "projects",
+            state_file=tmp_path / "monitor_state.json",
+        )
+
+    @staticmethod
+    def _entry(make_jsonl_entry, uuid, text):
+        e = make_jsonl_entry(msg_type="user", content=text)
+        e["uuid"] = uuid
+        return e
+
+    @staticmethod
+    def _write(path, entries, mode="w"):
+        with open(path, mode) as f:
+            f.writelines(json.dumps(e) + "\n" for e in entries)
+
+    async def _tick(self, mon):
+        current = await mon._detect_and_cleanup_changes()
+        await mon._handle_session_starts()
+        return await mon.check_for_updates(set(current.values()))
+
+    @pytest.mark.asyncio
+    async def test_follows_continued_in(self, monitor, tmp_path, make_jsonl_entry):
+        old = tmp_path / f"{self.OLD}.jsonl"
+        new = tmp_path / f"{self.NEW}.jsonl"
+        copied = [self._entry(make_jsonl_entry, f"u{i}", f"old {i}") for i in range(3)]
+        self._write(old, copied)
+        sessions = [SessionInfo(session_id=self.OLD, file_path=old)]
+        monitor.scan_projects = AsyncMock(side_effect=lambda: list(sessions))
+
+        await self._tick(monitor)  # start tracking OLD at end of file
+        self._write(
+            old,
+            [
+                {
+                    "type": "continued-in",
+                    "sessionId": self.OLD,
+                    "continuedInSessionId": self.NEW,
+                }
+            ],
+            mode="a",
+        )
+        # The new file repeats the old conversation, then carries on
+        self._write(
+            new,
+            [{"type": "derived-from", "sessionId": self.NEW}]
+            + copied
+            + [self._entry(make_jsonl_entry, "n1", "after the switch")],
+        )
+        sessions.append(SessionInfo(session_id=self.NEW, file_path=new))
+
+        assert await self._tick(monitor) == []  # sees continued-in
+        mapped = json.loads(config.session_map_file.read_text())
+        assert mapped[f"T:{self.WINDOW}"]["session_id"] == self.NEW
+
+        await self._tick(monitor)  # picks up NEW, drops OLD
+        msgs = await self._tick(monitor)
+        assert [m.text for m in msgs] == ["after the switch"]
+        assert all(m.session_id == self.NEW for m in msgs)
+        assert self.OLD not in monitor.state.tracked_sessions
