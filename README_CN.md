@@ -2,6 +2,8 @@
 
 通过 Telegram 远程控制 Claude Code 会话 — 监控、交互、管理运行在 tmux 中的 AI 编程会话。
 
+> CCBot 最初是 [six-ddc/ccbot](https://github.com/six-ddc/ccbot)（原名 ccmux）的 fork。原项目已不再更新，本项目在这里独立维护，并有自己的[发布版本](https://github.com/ChuBL/ccbot/releases)。
+
 https://github.com/user-attachments/assets/15ffb38e-5eb9-4720-93b9-412e4961dc93
 
 ## 为什么做 CCBot？
@@ -41,7 +43,7 @@ CCBot 让你**通过 Telegram 无缝接管同一个会话**。核心设计思路
 
 ## 安装
 
-> 这是 [six-ddc/ccbot](https://github.com/six-ddc/ccbot) 的 fork，带本地改动。请安装[发布页](https://github.com/ChuBL/ccbot/releases)里的 tag；它的 `main` 分支只是上游的镜像。
+> 请安装[发布页](https://github.com/ChuBL/ccbot/releases)里的 tag，下面的命令用的是最新版本。
 
 ### 方式一：从 GitHub 安装（推荐）
 
@@ -310,7 +312,7 @@ src/ccbot/
 
 ## 贡献者
 
-感谢所有贡献者！我们鼓励使用 Claude Code 协同参与项目贡献。
+感谢原项目 six-ddc/ccbot 的所有贡献者，本项目由它发展而来：
 
 <a href="https://github.com/six-ddc/ccmux/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=six-ddc/ccmux" />

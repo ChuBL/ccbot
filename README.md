@@ -3,6 +3,8 @@
 [中文文档](README_CN.md)
 [Русская документация](README_RU.md)
 
+> CCBot started as a fork of [six-ddc/ccbot](https://github.com/six-ddc/ccbot) (formerly ccmux), which is no longer updated. It is maintained here on its own, with its own [releases](https://github.com/ChuBL/ccbot/releases).
+
 Control Claude Code sessions remotely via Telegram — monitor, interact, and manage AI coding sessions running in tmux.
 
 https://github.com/user-attachments/assets/15ffb38e-5eb9-4720-93b9-412e4961dc93
@@ -44,7 +46,7 @@ In fact, CCBot itself was built this way — iterating on itself through Claude 
 
 ## Installation
 
-> This is a fork of [six-ddc/ccbot](https://github.com/six-ddc/ccbot) with local changes. Install a tag from [its releases](https://github.com/ChuBL/ccbot/releases); its `main` branch only mirrors upstream.
+> Install a tag from the [releases](https://github.com/ChuBL/ccbot/releases). The commands below use the latest one.
 
 ### Option 1: Install from GitHub (Recommended)
 
@@ -296,7 +298,7 @@ src/ccbot/
 
 ## Contributors
 
-Thanks to all the people who contribute! We encourage using Claude Code to collaborate on contributions.
+Thanks to everyone who built the original project, six-ddc/ccbot, that this one grew from:
 
 <a href="https://github.com/six-ddc/ccmux/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=six-ddc/ccmux" />

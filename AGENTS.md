@@ -1,6 +1,6 @@
 # AGENTS.md
 
-ccmux — Telegram bot that bridges Telegram Forum topics to Codex sessions via tmux windows. Each topic is bound to one tmux window running one Codex instance.
+ccbot — Telegram bot that bridges Telegram Forum topics to Codex sessions via tmux windows. Each topic is bound to one tmux window running one Codex instance.
 
 Tech stack: Python, python-telegram-bot, tmux, uv.
 
