@@ -42,21 +42,23 @@ CCBot позволяет **бесшовно продолжать ту же са�
 
 ## Установка
 
+> Это форк [six-ddc/ccbot](https://github.com/six-ddc/ccbot) с локальными изменениями. Устанавливайте тег из [релизов](https://github.com/ChuBL/ccbot/releases); ветка `main` лишь повторяет upstream.
+
 ### Вариант 1: установка из GitHub (рекомендуется)
 
 ```bash
 # Через uv (рекомендуется)
-uv tool install git+https://github.com/six-ddc/ccmux.git
+uv tool install git+https://github.com/ChuBL/ccbot.git@v2026.12.0
 
 # Или через pipx
-pipx install git+https://github.com/six-ddc/ccmux.git
+pipx install git+https://github.com/ChuBL/ccbot.git@v2026.12.0
 ```
 
 ### Вариант 2: установка из исходников
 
 ```bash
-git clone https://github.com/six-ddc/ccmux.git
-cd ccmux
+git clone -b v2026.12.0 https://github.com/ChuBL/ccbot.git
+cd ccbot
 uv sync
 ```
 

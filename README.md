@@ -44,21 +44,23 @@ In fact, CCBot itself was built this way — iterating on itself through Claude 
 
 ## Installation
 
+> This is a fork of [six-ddc/ccbot](https://github.com/six-ddc/ccbot) with local changes. Install a tag from [its releases](https://github.com/ChuBL/ccbot/releases); its `main` branch only mirrors upstream.
+
 ### Option 1: Install from GitHub (Recommended)
 
 ```bash
 # Using uv (recommended)
-uv tool install git+https://github.com/six-ddc/ccmux.git
+uv tool install git+https://github.com/ChuBL/ccbot.git@v2026.12.0
 
 # Or using pipx
-pipx install git+https://github.com/six-ddc/ccmux.git
+pipx install git+https://github.com/ChuBL/ccbot.git@v2026.12.0
 ```
 
 ### Option 2: Install from source
 
 ```bash
-git clone https://github.com/six-ddc/ccmux.git
-cd ccmux
+git clone -b v2026.12.0 https://github.com/ChuBL/ccbot.git
+cd ccbot
 uv sync
 ```
 

@@ -41,21 +41,23 @@ CCBot 让你**通过 Telegram 无缝接管同一个会话**。核心设计思路
 
 ## 安装
 
+> 这是 [six-ddc/ccbot](https://github.com/six-ddc/ccbot) 的 fork，带本地改动。请安装[发布页](https://github.com/ChuBL/ccbot/releases)里的 tag；它的 `main` 分支只是上游的镜像。
+
 ### 方式一：从 GitHub 安装（推荐）
 
 ```bash
 # 使用 uv（推荐）
-uv tool install git+https://github.com/six-ddc/ccmux.git
+uv tool install git+https://github.com/ChuBL/ccbot.git@v2026.12.0
 
 # 或使用 pipx
-pipx install git+https://github.com/six-ddc/ccmux.git
+pipx install git+https://github.com/ChuBL/ccbot.git@v2026.12.0
 ```
 
 ### 方式二：从源码安装
 
 ```bash
-git clone https://github.com/six-ddc/ccmux.git
-cd ccmux
+git clone -b v2026.12.0 https://github.com/ChuBL/ccbot.git
+cd ccbot
 uv sync
 ```
 
