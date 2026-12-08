@@ -25,7 +25,7 @@ What runs here is a release of this fork, installed from its tag. Versions are `
    ```
    git tag -a v2026.12.0 -m "v2026.12.0" && git push origin v2026.12.0
    ```
-3. `gh release create v2026.12.0 --repo ChuBL/ccbot --verify-tag --title v2026.12.0 --notes-file <notes>`. `gh` is logged in as ChuBL; the notes list the commits since the last tag.
+3. `gh release create v2026.12.0 --repo ChuBL/ccbot --verify-tag --title v2026.12.0 --notes-file <notes>`. `gh` is logged in as ChuBL with the fine-grained token "clixi-release", which has Contents: Read and write on this fork. The notes list the commits since the last tag, grouped by what they change.
 4. Install it and restart:
    ```
    uv tool install --force git+https://github.com/ChuBL/ccbot.git@v2026.12.0
