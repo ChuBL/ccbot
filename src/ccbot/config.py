@@ -102,6 +102,11 @@ class Config:
             os.getenv("CCBOT_SHOW_STATUSLINE", "true").lower() != "false"
         )
 
+        # Least seconds between two edits of a topic's status message. Its text
+        # changes every second while Claude works (elapsed time, tokens), and each
+        # edit counts against Telegram's ~20 messages a minute for the whole group.
+        self.status_edit_interval = float(os.getenv("CCBOT_STATUS_EDIT_INTERVAL", "10"))
+
         # Show hidden (dot) directories in directory browser
         self.show_hidden_dirs = (
             os.getenv("CCBOT_SHOW_HIDDEN_DIRS", "").lower() == "true"

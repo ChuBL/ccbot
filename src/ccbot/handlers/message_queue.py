@@ -17,6 +17,7 @@ Key components:
   - Content task processing with tool_use/tool_result handling
   - Status message tracking and conversion (keyed by (user_id, thread_id))
   - Held thinking: release_held_thinking hands it to the queue
+  - Status edits at most once per config.status_edit_interval per topic
 """
 
 import asyncio
@@ -156,6 +157,10 @@ def load_status_messages() -> int:
 # learning its id, so trying again on every poll can fill the topic with copies.
 STATUS_SEND_RETRY_SECONDS = 60.0
 _status_send_retry_at: dict[tuple[int, int], float] = {}
+
+# When each topic's status message was last queued for an edit or send:
+# (user_id, thread_id_or_0) -> time.monotonic()
+_status_queued_at: dict[tuple[int, int], float] = {}
 
 # Flood control: user_id -> monotonic time when ban expires
 _flood_until: dict[int, float] = {}
@@ -599,17 +604,9 @@ async def _process_status_update_task(
             # Same content, skip edit
             return
         else:
-            # Same window, text changed - edit in place
-            # Send typing indicator when Claude is working
-            if "esc to interrupt" in status_text.lower():
-                try:
-                    await bot.send_chat_action(
-                        chat_id=chat_id, action=ChatAction.TYPING
-                    )
-                except RetryAfter:
-                    raise
-                except Exception:
-                    pass
+            # Same window, text changed - edit in place. No typing indicator here:
+            # it would double the requests of every edit, and the edited status
+            # message already shows that Claude is working.
             try:
                 await bot.edit_message_text(
                     chat_id=chat_id,
@@ -817,7 +814,13 @@ async def enqueue_status_update(
     status_text: str | None,
     thread_id: int | None = None,
 ) -> None:
-    """Enqueue status update. Skipped if text unchanged or during flood control."""
+    """Enqueue status update.
+
+    Skipped if the text is unchanged, during flood control, or when it would
+    edit the topic's status message within config.status_edit_interval of the
+    last update. A skipped edit is not lost: the next poll after the interval
+    sees the text still differs and edits it then.
+    """
     # Don't enqueue during flood control — they'd just be dropped
     flood_end = _flood_until.get(user_id, 0)
     if flood_end > time.monotonic():
@@ -829,8 +832,14 @@ async def enqueue_status_update(
     if status_text:
         skey = (user_id, tid)
         info = _status_msg_info.get(skey)
-        if info and info[1] == window_id and info[2] == status_text:
-            return
+        if info and info[1] == window_id:
+            if info[2] == status_text:
+                return
+            now = time.monotonic()
+            last = _status_queued_at.get(skey)
+            if last is not None and now - last < config.status_edit_interval:
+                return
+        _status_queued_at[skey] = time.monotonic()
 
     queue = get_or_create_queue(bot, user_id)
 
@@ -863,6 +872,7 @@ def clear_status_msg_info(user_id: int, thread_id: int | None = None) -> None:
     """Clear status message tracking for a user (and optionally a specific thread)."""
     skey = (user_id, thread_id or 0)
     _status_msg_info.pop(skey, None)
+    _status_queued_at.pop(skey, None)
 
 
 def clear_tool_msg_ids_for_topic(user_id: int, thread_id: int | None = None) -> None:
