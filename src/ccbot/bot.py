@@ -137,6 +137,7 @@ from .handlers.message_queue import (
     enqueue_status_update,
     get_message_queue,
     load_status_messages,
+    release_held_thinking,
     save_status_messages,
     shutdown_workers,
 )
@@ -1942,6 +1943,7 @@ async def handle_new_message(msg: NewMessage, bot: Bot) -> None:
             # Mark interactive mode BEFORE sleeping so polling skips this window
             set_interactive_mode(user_id, wid, thread_id)
             # Flush pending messages (e.g. plan content) before sending interactive UI
+            release_held_thinking(bot, user_id, wid)
             queue = get_message_queue(user_id)
             if queue:
                 await queue.join()

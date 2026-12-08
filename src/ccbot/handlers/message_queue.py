@@ -4,6 +4,7 @@ Provides a queue-based message processing system that ensures:
   - Messages are sent in receive order (FIFO)
   - Status messages always follow content messages
   - Consecutive content messages can be merged for efficiency
+  - Thinking is held back and goes out with its window's next message
   - Thread-aware sending: each MessageTask carries an optional thread_id
     for Telegram topic support
 
@@ -15,6 +16,7 @@ Key components:
   - Message queue worker: Background task processing user's queue
   - Content task processing with tool_use/tool_result handling
   - Status message tracking and conversion (keyed by (user_id, thread_id))
+  - Held thinking: release_held_thinking hands it to the queue
 """
 
 import asyncio
@@ -33,6 +35,7 @@ from ..markdown_v2 import convert_markdown
 from ..session import session_manager
 from ..terminal_parser import parse_custom_statusline, parse_status_line
 from ..tmux_manager import tmux_manager
+from ..transcript_parser import TranscriptParser
 from ..utils import atomic_write_json
 from .message_sender import (
     NO_LINK_PREVIEW,
@@ -69,6 +72,9 @@ def _ensure_formatted(text: str) -> str:
 # Merge limit for content messages
 MERGE_MAX_LENGTH = 3800  # Leave room for markdown conversion overhead
 
+# How long thinking waits for its window's next message before going out alone
+THINKING_HOLD_SECONDS = 30.0
+
 
 @dataclass
 class MessageTask:
@@ -93,6 +99,11 @@ _queue_locks: dict[int, asyncio.Lock] = {}  # Protect drain/refill operations
 # Map (tool_use_id, user_id, thread_id_or_0) -> telegram message_id
 # for editing tool_use messages with results
 _tool_msg_ids: dict[tuple[str, int, int], int] = {}
+
+# Thinking waiting for its window's next message: (user_id, window_id) -> tasks,
+# and the timer that sends it alone if nothing follows
+_held_thinking: dict[tuple[int, str], list[MessageTask]] = {}
+_held_thinking_timers: dict[tuple[int, str], asyncio.TimerHandle] = {}
 
 # Status message tracking: (user_id, thread_id_or_0) -> (message_id, window_id, last_text)
 _status_msg_info: dict[tuple[int, int], tuple[int, str, str]] = {}
@@ -220,6 +231,9 @@ async def _merge_content_tasks(
     merged_parts = list(first.parts)
     current_length = sum(len(p) for p in merged_parts)
     merge_count = 0
+    # Whether the last part is a whole message, so the next one can join it.
+    # A part of a split message keeps its [i/N] suffix and stays on its own.
+    last_is_whole = len(first.parts) == 1
 
     async with lock:
         items = _inspect_queue(queue)
@@ -238,7 +252,12 @@ async def _merge_content_tasks(
                 remaining = items[i:]
                 break
 
-            merged_parts.extend(task.parts)
+            if last_is_whole and len(task.parts) == 1:
+                # Within MERGE_MAX_LENGTH in all, so the joined text fits one message
+                merged_parts[-1] = f"{merged_parts[-1]}\n\n{task.parts[0]}"
+            else:
+                merged_parts.extend(task.parts)
+            last_is_whole = len(task.parts) == 1
             current_length += task_length
             merge_count += 1
 
@@ -733,7 +752,19 @@ async def enqueue_content_message(
     thread_id: int | None = None,
     image_data: list[tuple[str, bytes]] | None = None,
 ) -> None:
-    """Enqueue a content message task."""
+    """Enqueue a content message task.
+
+    Thinking is held back and goes out with the window's next message, so a
+    run of thinking blocks no longer costs a Telegram message each. If nothing
+    follows within THINKING_HOLD_SECONDS it goes out alone. A thinking block
+    the transcript kept no text for is dropped: the status message already
+    says Claude is thinking.
+    """
+    if content_type == "thinking" and text == TranscriptParser.THINKING_PLACEHOLDER:
+        logger.debug(
+            "Dropping empty thinking: user=%d, window_id=%s", user_id, window_id
+        )
+        return
     logger.debug(
         "Enqueue content: user=%d, window_id=%s, content_type=%s",
         user_id,
@@ -752,7 +783,31 @@ async def enqueue_content_message(
         thread_id=thread_id,
         image_data=image_data,
     )
+    if content_type == "thinking":
+        key = (user_id, window_id)
+        _held_thinking.setdefault(key, []).append(task)
+        if key not in _held_thinking_timers:
+            _held_thinking_timers[key] = asyncio.get_running_loop().call_later(
+                THINKING_HOLD_SECONDS, release_held_thinking, bot, user_id, window_id
+            )
+        return
+    # Held thinking goes in just ahead, so the worker merges it into this message
+    release_held_thinking(bot, user_id, window_id)
     queue.put_nowait(task)
+
+
+def release_held_thinking(bot: Bot, user_id: int, window_id: str) -> None:
+    """Put a window's held thinking into the queue now."""
+    key = (user_id, window_id)
+    timer = _held_thinking_timers.pop(key, None)
+    if timer:
+        timer.cancel()
+    tasks = _held_thinking.pop(key, [])
+    if not tasks:
+        return
+    queue = get_or_create_queue(bot, user_id)
+    for task in tasks:
+        queue.put_nowait(task)
 
 
 async def enqueue_status_update(
@@ -826,6 +881,10 @@ def clear_tool_msg_ids_for_topic(user_id: int, thread_id: int | None = None) -> 
 
 async def shutdown_workers() -> None:
     """Stop all queue workers (called during bot shutdown)."""
+    for timer in _held_thinking_timers.values():
+        timer.cancel()
+    _held_thinking_timers.clear()
+    _held_thinking.clear()
     for _, worker in list(_queue_workers.items()):
         worker.cancel()
         try:

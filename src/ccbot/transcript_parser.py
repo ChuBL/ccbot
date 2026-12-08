@@ -73,6 +73,8 @@ class TranscriptParser:
 
     # Magic string constants
     _NO_CONTENT_PLACEHOLDER = "(no content)"
+    # Stands in for a thinking block whose text the transcript does not keep
+    THINKING_PLACEHOLDER = "(thinking)"
     _INTERRUPTED_TEXT = "[Request interrupted by user for tool use]"
     _MAX_SUMMARY_LENGTH = 200
 
@@ -588,7 +590,7 @@ class TranscriptParser:
                             result.append(
                                 ParsedEntry(
                                     role="assistant",
-                                    text="(thinking)",
+                                    text=cls.THINKING_PLACEHOLDER,
                                     content_type="thinking",
                                     timestamp=entry_timestamp,
                                 )
